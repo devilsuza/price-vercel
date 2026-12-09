@@ -4,21 +4,26 @@
 
 1. Push this repository to GitHub and create a new **Blueprint** in Render using
    the repository. Render reads `render.yaml` to configure the web service.
-2. Create a Render PostgreSQL database if you do not already have one. In the
-   web service environment, set `DATABASE_URL` to that database's **internal**
-   connection URL. SQLite is intentionally rejected on hosted services because
-   their local filesystem is not persistent.
-3. Set private `MANAGER_PASSWORD` and `EMPLOYEE_PASSWORD` environment variables
+2. Create a Supabase project. In **Connect**, choose the **Session pooler**
+   connection method and copy its connection string. Render runs a persistent
+   web service, so use Supabase's session pooler for IPv4 connectivity; do not
+   use the transaction pooler intended for serverless functions.
+3. In the Render Blueprint prompt or web service **Environment**, set
+   `DATABASE_URL` to the Supabase connection string. Keep it private and
+   preserve any SSL query parameter supplied by Supabase. SQLite is
+   intentionally rejected on hosted services because their local filesystem
+   is not persistent.
+4. Set private `MANAGER_PASSWORD` and `EMPLOYEE_PASSWORD` environment variables
    in Render before sharing the portal. Add `PRINT_BRIDGE_KEY` if using a print
    bridge; set any other secrets described below in the Render environment, not
    in source control.
-4. Deploy and visit `/api/health`. A successful response should report
+5. Deploy and visit `/api/health`. A successful response should report
    `"platform": "render"`, `"database": "postgres"`, and
    `"storage": "external"`.
 
 The Render service uses Python 3.12, installs `requirements.txt`, and runs the
-Flask app with Gunicorn. Render Postgres provisioning and service usage may
-incur charges; select a plan that fits your needs.
+Flask app with Gunicorn. Supabase usage may incur charges; select a plan that
+fits your needs.
 
 ## Vercel deployment
 
