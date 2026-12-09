@@ -16,6 +16,8 @@ app = Flask(__name__)
 # Vercel Functions have a read-only application filesystem. Temporary writes
 # must go under /tmp. These paths also continue to work locally.
 IS_VERCEL = bool(os.getenv("VERCEL"))
+IS_RENDER = bool(os.getenv("RENDER"))
+IS_HOSTED = IS_VERCEL or IS_RENDER
 RUNTIME_DIR = "/tmp" if IS_VERCEL else os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(RUNTIME_DIR, "store_price_uploads")
 DB_NAME = os.path.join(RUNTIME_DIR, "store_prices.db")
@@ -30,9 +32,9 @@ SESSION_TTL_SECONDS = 12 * 60 * 60
 PASSWORD_HASH_ITERATIONS = 260_000
 if not EMPLOYEE_PASSWORD or not MANAGER_PASSWORD:
     raise RuntimeError("EMPLOYEE_PASSWORD and MANAGER_PASSWORD must not be empty.")
-if IS_VERCEL and not USE_POSTGRES:
+if IS_HOSTED and not USE_POSTGRES:
     raise RuntimeError(
-        "DATABASE_URL must be configured on Vercel. "
+        "DATABASE_URL must be configured on hosted deployments. "
         "Refusing to use temporary SQLite storage for persistent application data."
     )
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -152,7 +154,7 @@ def set_portal_session_cookie(response, token):
         token,
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
-        secure=IS_VERCEL or request.is_secure,
+        secure=IS_HOSTED or request.is_secure,
         samesite="Strict",
         path="/",
     )
@@ -7063,7 +7065,7 @@ def logout_portal():
             )
             conn.commit()
     response = jsonify({"success": True})
-    response.delete_cookie(SESSION_COOKIE, path="/", secure=IS_VERCEL or request.is_secure, httponly=True, samesite="Strict")
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=IS_HOSTED or request.is_secure, httponly=True, samesite="Strict")
     return response
 
 
@@ -8131,7 +8133,7 @@ def import_mapped():
 def health():
     health_data = {
         "ok": True,
-        "platform": "vercel" if IS_VERCEL else "local",
+        "platform": "vercel" if IS_VERCEL else ("render" if IS_RENDER else "local"),
         "database": "postgres" if USE_POSTGRES else DB_NAME,
         "storage": "external" if USE_POSTGRES else ("temporary" if IS_VERCEL else "local")
     }

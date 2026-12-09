@@ -1,10 +1,28 @@
-# Store Price Portal - Vercel Flask Edition
+# Store Price Portal
 
-## Fixed deployment structure
+## Deploy on Render
+
+1. Push this repository to GitHub and create a new **Blueprint** in Render using
+   the repository. Render reads `render.yaml` to configure the web service.
+2. Create a Render PostgreSQL database if you do not already have one. In the
+   web service environment, set `DATABASE_URL` to that database's **internal**
+   connection URL. SQLite is intentionally rejected on hosted services because
+   their local filesystem is not persistent.
+3. Set private `MANAGER_PASSWORD` and `EMPLOYEE_PASSWORD` environment variables
+   in Render before sharing the portal. Add `PRINT_BRIDGE_KEY` if using a print
+   bridge; set any other secrets described below in the Render environment, not
+   in source control.
+4. Deploy and visit `/api/health`. A successful response should report
+   `"platform": "render"`, `"database": "postgres"`, and
+   `"storage": "external"`.
+
+The Render service uses Python 3.12, installs `requirements.txt`, and runs the
+Flask app with Gunicorn. Render Postgres provisioning and service usage may
+incur charges; select a plan that fits your needs.
+
+## Vercel deployment
 
 Vercel automatically detects the Flask instance named `app` in the repository-root `app.py`. Do not add a `functions.app.py` pattern to `vercel.json`; `functions` patterns are for file-based Python functions inside `api/`.
-
-## Deploy from GitHub
 
 1. Upload the contents of this folder to the GitHub repository root.
 2. Remove the old `vercel.json` from GitHub if it still exists.
