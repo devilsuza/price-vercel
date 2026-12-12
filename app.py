@@ -7910,6 +7910,40 @@ def import_mapped():
         for start in range(0, len(values), size):
             yield values[start:start + size]
 
+    def deduplicate_records(records):
+        """Collapse repeated article rows before database writes."""
+        unique = {}
+        for record in records:
+            code = record["code"]
+            current = unique.get(code)
+            if current is None:
+                current = {
+                    "code": code,
+                    "name": "",
+                    "prices": {
+                        "price_cx": "",
+                        "price_emb": "",
+                        "price_pc_kgm": "",
+                        "price_bag": "",
+                    },
+                    "eans": [],
+                    "article_type": "",
+                    "article_type_provided": False,
+                }
+                unique[code] = current
+            if record["name"]:
+                current["name"] = record["name"]
+            for price_key, price_value in record["prices"].items():
+                if price_value:
+                    current["prices"][price_key] = price_value
+            for ean in record["eans"]:
+                if ean not in current["eans"]:
+                    current["eans"].append(ean)
+            if record["article_type_provided"]:
+                current["article_type"] = record["article_type"]
+                current["article_type_provided"] = True
+        return list(unique.values())
+
     def find_values(query, values):
         found = []
         unique_values = list(dict.fromkeys(values))
@@ -7958,6 +7992,8 @@ def import_mapped():
                         "article_type": article_type,
                         "article_type_provided": bool(default_article_type or raw_article_type),
                     })
+
+                records = deduplicate_records(records)
 
                 if import_mode in ("power_sku", "kvi"):
                     alias_rows = find_values(
