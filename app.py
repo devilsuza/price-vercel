@@ -7,6 +7,7 @@ import hmac
 import math
 import hashlib
 import secrets
+import threading
 from datetime import datetime, timedelta, timezone
 from flask import Flask, request, jsonify, render_template_string, Response
 import pandas as pd
@@ -6912,6 +6913,8 @@ HTML_TEMPLATE = """
                         default_article_type: currentUploadMode === "power_sku"
                             ? "POWER_SKU"
                             : currentUploadMode === "kvi" ? "KVI" : ""
+                        ,
+                        async_import: true
                     })
                 });
                 const responseText = await res.text();
@@ -6920,6 +6923,35 @@ HTML_TEMPLATE = """
                     data = JSON.parse(responseText);
                 } catch (parseError) {
                     throw new Error(`Server returned an invalid response (${res.status}).`);
+                }
+
+                if (data.status === "queued" && data.job_id) {
+                    btn.innerText = "⏳ Import running in background...";
+                    let importFinished = false;
+                    for (let attempt = 0; attempt < 300; attempt++) {
+                        await new Promise(resolve => setTimeout(resolve, 1000));
+                        const statusRes = await fetch(`/api/import-status/${encodeURIComponent(data.job_id)}`, {
+                            cache: "no-store"
+                        });
+                        const statusText = await statusRes.text();
+                        let statusData;
+                        try {
+                            statusData = JSON.parse(statusText);
+                        } catch (parseError) {
+                            throw new Error(`Server returned an invalid status response (${statusRes.status}).`);
+                        }
+                        if (!statusRes.ok) {
+                            throw new Error(statusData.error || "Unable to check import status.");
+                        }
+                        if (statusData.status === "done") {
+                            data = statusData.result;
+                            importFinished = true;
+                            break;
+                        }
+                    }
+                    if (!importFinished) {
+                        throw new Error("Import is taking longer than expected. Please wait and retry status check.");
+                    }
                 }
 
                 btn.disabled = false;
@@ -7866,9 +7898,77 @@ def preview_excel():
         return jsonify({"success": False, "error": str(e)})
 
 
+IMPORT_JOBS = {}
+IMPORT_JOBS_LOCK = threading.Lock()
+
+
+@app.route("/api/import-status/<job_id>", methods=["GET"])
+def import_status(job_id):
+    with IMPORT_JOBS_LOCK:
+        job = dict(IMPORT_JOBS.get(job_id, {}))
+    if not job:
+        return jsonify({"success": False, "error": "Import job not found."}), 404
+    if job["status"] == "done":
+        return jsonify({
+            "success": True,
+            "status": "done",
+            "http_status": job["http_status"],
+            "result": job["result"],
+        })
+    return jsonify({"success": True, "status": "running", "job_id": job_id})
+
+
+def run_import_job(job_id, data):
+    try:
+        with app.app_context():
+            response = execute_import_mapped(data)
+            if isinstance(response, tuple):
+                flask_response, http_status = response
+            else:
+                flask_response = response
+                http_status = response.status_code
+            result = flask_response.get_json(silent=True)
+        if result is None:
+            result = {"success": False, "error": "Import returned an invalid response."}
+    except Exception as exc:
+        app.logger.exception("Background Excel import failed")
+        http_status = 500
+        result = {"success": False, "error": str(exc)}
+    with IMPORT_JOBS_LOCK:
+        IMPORT_JOBS[job_id] = {
+            "status": "done",
+            "http_status": http_status,
+            "result": result,
+        }
+
+
 @app.route("/api/import-mapped", methods=["POST"])
 def import_mapped():
     data = request.get_json(silent=True) or {}
+    if data.get("async_import"):
+        temp_filename = str(data.get("temp_filename") or "")
+        mappings = data.get("mappings") or []
+        if not temp_filename or not mappings:
+            return jsonify({"success": False, "error": "Missing file or column mappings"}), 400
+        job_id = uuid.uuid4().hex
+        with IMPORT_JOBS_LOCK:
+            IMPORT_JOBS[job_id] = {"status": "running"}
+        thread = threading.Thread(
+            target=run_import_job,
+            args=(job_id, data),
+            daemon=True,
+            name=f"excel-import-{job_id}",
+        )
+        thread.start()
+        return jsonify({
+            "success": True,
+            "status": "queued",
+            "job_id": job_id,
+        }), 202
+    return execute_import_mapped(data)
+
+
+def execute_import_mapped(data):
     temp_filename = data.get("temp_filename")
     mappings = data.get("mappings", [])
     import_mode = data.get("import_mode", "master")
