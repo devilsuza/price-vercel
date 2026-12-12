@@ -6677,7 +6677,13 @@ HTML_TEMPLATE = """
                     method: "POST",
                     body: formData
                 });
-                const data = await res.json();
+                const responseText = await res.text();
+                let data;
+                try {
+                    data = JSON.parse(responseText);
+                } catch (parseError) {
+                    throw new Error(`Server returned an invalid response (${res.status}).`);
+                }
 
                 if (!data.success) {
                     statusEl.className = "mt-3 text-sm font-medium text-red-600";
@@ -6692,7 +6698,7 @@ HTML_TEMPLATE = """
                 renderTabMappings(data.tabs, currentUploadMode);
             } catch (err) {
                 statusEl.className = "mt-3 text-sm font-medium text-red-600";
-                statusEl.innerText = "❌ Failed to read Excel file.";
+                statusEl.innerText = "❌ " + (err.message || "Failed to read Excel file.");
             }
         }
 
@@ -6908,7 +6914,13 @@ HTML_TEMPLATE = """
                             : currentUploadMode === "kvi" ? "KVI" : ""
                     })
                 });
-                const data = await res.json();
+                const responseText = await res.text();
+                let data;
+                try {
+                    data = JSON.parse(responseText);
+                } catch (parseError) {
+                    throw new Error(`Server returned an invalid response (${res.status}).`);
+                }
 
                 btn.disabled = false;
                 btn.innerText = importButtonLabels[currentUploadMode] || importButtonLabels.master;
@@ -6932,7 +6944,7 @@ HTML_TEMPLATE = """
             } catch (err) {
                 btn.disabled = false;
                 btn.innerText = importButtonLabels[currentUploadMode] || importButtonLabels.master;
-                alert("❌ Failed to merge data.");
+                alert("❌ " + (err.message || "Failed to merge data."));
             }
         }
     </script>
@@ -7850,6 +7862,7 @@ def preview_excel():
             "tabs": tabs_info,
         })
     except Exception as e:
+        app.logger.exception("Failed to read Excel preview")
         return jsonify({"success": False, "error": str(e)})
 
 
@@ -8127,6 +8140,7 @@ def import_mapped():
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     except Exception as e:
+        app.logger.exception("Failed to import mapped Excel data")
         return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route("/api/health")
