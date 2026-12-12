@@ -126,7 +126,7 @@ random value to retire the shared onboarding PIN. Sign-in requires an internet
 connection.
 
 The Manager Panel provides separate deletes for the uploaded catalog, daily
-prices, Power SKU list, KVI list, and system stock. Each delete asks for the
+prices, Power SKU list, KVI list, Promotion list, and system stock. Each delete asks for the
 manager password. Deleting the catalog restores the bundled master catalog
 and clears uploaded prices/categories; deleting prices, a category, or stock
 only clears that selected data.
@@ -162,22 +162,27 @@ pack prefix such as `10Px` from the article name while retaining the item size,
 for example `ACUCAR BRANCO PATRIOTA 10Px1KG` prints as
 `ACUCAR BRANCO PATRIOTA 1KG`.
 
-### Power SKU and KVI articles
+### Power SKU, KVI, and Promotion articles
 
-Managers can import separate Power SKU and KVI spreadsheets from **1C. Power
-SKU / KVI Article List Upload**. These files only replace the article category
+Managers can import separate Power SKU, KVI, and Promotion spreadsheets from
+**1C. Power SKU / KVI / Promotion Article List Upload**. These files only replace the article category
 membership; map the article code and optionally name/EAN. Prices are read from
 the existing Daily Price Update values, which are not overwritten or deleted.
 Uploading a replacement file removes prior membership in that same category
 while preserving the products and prices. The existing Master upload also
-accepts an optional article-category column containing `POWER SKU`, `KVI`, or
-`NORMAL`. Scanned products show their category; Power SKU/KVI show the four
-daily prices and can only be queued as `NORMAL_QR` or `NORMAL_QR_S3` to EPSON.
+accepts an optional article-category column containing `POWER SKU`, `KVI`,
+`PROMOTION`, or `NORMAL`. Scanned products show their category in the article
+popup. Power SKU/KVI show the four daily prices and can only be queued as
+`NORMAL_QR` or `NORMAL_QR_S3` to EPSON; Promotion articles can use HP
+Promotion print formats.
 The API enforces that special items print the selected current daily price and
 rejects other formats. Ordinary items continue to use Normal/S3.
-Employees can browse the KVI and Power SKU lists from the scanner screen. Selecting
-an article opens its current daily prices and print action directly beneath that
-article; after a print job is queued, its price/print panel closes automatically.
+Employees can browse the KVI, Power SKU, and Promotion lists from the scanner
+screen. Scanned articles open in a price popup; after a print job is queued,
+the popup closes automatically. Selecting an article in a category list also
+opens its current daily prices and print action.
+The Manager Panel includes a print queue view with pause, resume, and stop
+controls for pending, claimed, and paused jobs.
 Each category list also has **Bulk Print All**: choose **ALL available prices /
 UOM** to queue every non-empty CX, EMB, PC/KGM (UN), and BAG price for every
 article, or choose one price type. Set 1–100 copies per label and select

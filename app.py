@@ -4483,6 +4483,8 @@ def normalize_article_type(value):
         return "POWER_SKU"
     if normalized == "KVI":
         return "KVI"
+    if normalized in {"PROMOTION", "PROMO"}:
+        return "PROMOTION"
     if normalized in {"NORMAL", "REGULAR", "STANDARD"}:
         return "NORMAL"
     raise ValueError(f"Unsupported article category: {value}")
@@ -4599,6 +4601,17 @@ HTML_TEMPLATE = """
             border-radius: 1.25rem;
             box-shadow: 0 4px 14px rgba(30, 41, 59, .06);
         }
+        @keyframes viewEnter {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes dialogEnter {
+            from { opacity: 0; transform: scale(.97) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .view-enter { animation: viewEnter .22s ease-out both; }
+        dialog[open] { animation: dialogEnter .18s ease-out both; }
+        button, input, select, .portal-card { transition: all .16s ease; }
         #view-manager > div > .bg-white {
             border-radius: 1.25rem;
             box-shadow: 0 4px 14px rgba(30, 41, 59, .06);
@@ -4866,12 +4879,15 @@ HTML_TEMPLATE = """
 
                 <div class="mt-4 border-t border-slate-200 pt-4">
                     <h3 class="font-bold text-slate-700">Browse special articles</h3>
-                    <div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         <button onclick="browseSpecialArticles('KVI')" class="rounded-xl border-2 border-rose-200 bg-rose-50 px-4 py-3 font-bold text-rose-800 hover:bg-rose-100">
                             ⭐ View KVI Articles
                         </button>
                         <button onclick="browseSpecialArticles('POWER_SKU')" class="rounded-xl border-2 border-violet-200 bg-violet-50 px-4 py-3 font-bold text-violet-800 hover:bg-violet-100">
                             ⚡ View Power SKU Articles
+                        </button>
+                        <button onclick="browseSpecialArticles('PROMOTION')" class="rounded-xl border-2 border-orange-200 bg-orange-50 px-4 py-3 font-bold text-orange-800 hover:bg-orange-100">
+                            🏷️ View Promotion Articles
                         </button>
                     </div>
                 </div>
@@ -4882,6 +4898,17 @@ HTML_TEMPLATE = """
                         <button type="button" onclick="stopCamera()" class="bg-red-500 hover:bg-red-600 text-white px-2.5 py-1 rounded-md">✕ Close</button>
                     </div>
                     <div id="reader" class="w-full overflow-hidden rounded-xl border-2 border-emerald-400 bg-black"></div>
+                </dialog>
+
+                <dialog id="article-result-dialog" class="w-[calc(100%-1rem)] max-w-4xl max-h-[90vh] rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/60">
+                    <div class="p-3 sm:p-5">
+                        <div class="mb-3 flex items-center justify-between gap-3">
+                            <h2 class="text-lg font-extrabold text-slate-800">Article Price Details</h2>
+                            <button type="button" onclick="closeArticleResultDialog()" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100">✕ Close</button>
+                        </div>
+                        <div id="dialog-price-result" data-print-status-id="dialog-print-status" class="max-h-[72vh] overflow-y-auto"></div>
+                        <div id="dialog-print-status" class="hidden mt-3"></div>
+                    </div>
                 </dialog>
             </div>
 
@@ -4975,9 +5002,9 @@ HTML_TEMPLATE = """
                 </div>
             </div>
             <div class="bg-white p-6 rounded-2xl shadow-md border-2 border-violet-200">
-                <h2 class="text-xl font-bold text-slate-800">1C. Power SKU / KVI Article List Upload</h2>
-                <p class="text-sm text-slate-500 mt-1">Yahan sirf Power SKU/KVI article list upload karein (Article Code required, EAN/Name optional). Price Daily Price Update se aayega; nayi list purani category list ko replace karegi. In articles ka print NORMAL_QR ya NORMAL_QR_S3 par hoga.</p>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                <h2 class="text-xl font-bold text-slate-800">1C. Power SKU / KVI / Promotion Article List Upload</h2>
+                <p class="text-sm text-slate-500 mt-1">Yahan article category list upload karein (Article Code required, EAN/Name optional). Nayi list purani category list ko replace karegi aur daily prices Daily Price Update se rahenge.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
                     <div>
                         <input type="file" id="power-sku-excel-file" accept=".xlsx,.xls,.csv" class="block w-full text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-violet-50 file:text-violet-700 border border-slate-200 rounded-xl p-1.5">
                         <button onclick="uploadForPreview('power_sku')" class="mt-2 w-full bg-violet-600 hover:bg-violet-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow">⚡ Read Power SKU File</button>
@@ -4989,6 +5016,12 @@ HTML_TEMPLATE = """
                         <button onclick="uploadForPreview('kvi')" class="mt-2 w-full bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow">⭐ Read KVI File</button>
                         <div id="kvi-upload-status" class="mt-2 text-sm font-medium hidden"></div>
                         <button onclick="requestDataDelete('kvi')" class="mt-2 w-full rounded-xl border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete KVI data</button>
+                    </div>
+                    <div>
+                        <input type="file" id="promotion-excel-file" accept=".xlsx,.xls,.csv" class="block w-full text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-orange-50 file:text-orange-700 border border-slate-200 rounded-xl p-1.5">
+                        <button onclick="uploadForPreview('promotion')" class="mt-2 w-full bg-orange-600 hover:bg-orange-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow">🏷️ Read Promotion File</button>
+                        <div id="promotion-upload-status" class="mt-2 text-sm font-medium hidden"></div>
+                        <button onclick="requestDataDelete('promotion')" class="mt-2 w-full rounded-xl border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete Promotion data</button>
                     </div>
                 </div>
             </div>
@@ -5003,21 +5036,24 @@ HTML_TEMPLATE = """
             </div>
             <div class="flex justify-end"><span class="bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1.5 rounded-full border border-indigo-200" id="total-count-badge">Total Articles in DB: {{ total_products }}</span></div>
             <!-- Step 2: Dynamic Tab & Column Mapping -->
-            <div id="mapping-section" class="hidden bg-white p-6 rounded-2xl shadow-md border border-slate-200 space-y-5">
-                <div>
-                    <h2 class="text-xl font-bold text-slate-800">2. Select Columns for Each Tab</h2>
-                    <p class="text-sm text-slate-500">Map article code, name, and EAN. Master upload can also map an optional article category; Power SKU/KVI upload only replaces category membership and never overwrites daily prices.</p>
-                </div>
+            <dialog id="header-match-dialog" class="w-[calc(100%-1rem)] max-w-5xl max-h-[90vh] rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/60">
+                <div id="mapping-section" class="hidden bg-white p-4 sm:p-6 rounded-2xl space-y-5">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-800">2. Match Excel Headers</h2>
+                        <p class="text-sm text-slate-500">Har tab ke Excel headers ko portal columns se match karein. Master upload optional category bhi map kar sakta hai; category uploads sirf category membership update karti hain.</p>
+                    </div>
 
-                <div id="tabs-container" class="space-y-6"></div>
+                    <div id="tabs-container" class="max-h-[58vh] overflow-y-auto pr-1 space-y-6"></div>
 
-                <div class="pt-4 border-t border-slate-200 flex justify-end">
-                    <button onclick="confirmAndImport()" id="btn-confirm-import"
-                        class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 py-3 rounded-xl shadow-lg text-base">
-                        ✅ Import Selected Data
-                    </button>
+                    <div class="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-3">
+                        <button type="button" onclick="closeHeaderMatchDialog()" class="rounded-xl border border-slate-300 px-5 py-3 font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                        <button onclick="confirmAndImport()" id="btn-confirm-import"
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 py-3 rounded-xl shadow-lg text-base">
+                            ✅ Import Selected Data
+                        </button>
+                    </div>
                 </div>
-            </div>
+            </dialog>
 
             <!-- Step 3: Searchable Product List & Inline Editing Table -->
             <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-200 space-y-4">
@@ -5049,11 +5085,39 @@ HTML_TEMPLATE = """
                                 <th class="px-3 py-3 border-b text-center">EMB</th>
                                 <th class="px-3 py-3 border-b text-center">PC / KGM</th>
                                 <th class="px-3 py-3 border-b text-center">BAG</th>
+                                <th class="px-3 py-3 border-b text-center">Category</th>
                                 <th class="px-3 py-3 border-b text-center">Action</th>
                             </tr>
                         </thead>
                         <tbody id="manager-table-body" class="divide-y divide-slate-200">
-                            <tr><td colspan="7" class="text-center py-6 text-slate-400">Loading products... Click Refresh Table if empty.</td></tr>
+                            <tr><td colspan="8" class="text-center py-6 text-slate-400">Loading products... Click Refresh Table if empty.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <!-- Step 4: Print Queue Manager -->
+            <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-200 space-y-4">
+                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-800">4. Print Queue Manager</h2>
+                        <p class="text-sm text-slate-500">Pending, paused, claimed aur completed print jobs ko view/control karein.</p>
+                    </div>
+                    <button type="button" onclick="loadManagerPrintQueue()" class="rounded-xl bg-slate-800 px-4 py-2 text-sm font-bold text-white shadow hover:bg-slate-900">🔄 Refresh Queue</button>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-slate-200 max-h-[480px]">
+                    <table class="w-full text-xs text-left bg-white">
+                        <thead class="sticky top-0 z-10 bg-slate-100 text-slate-700 uppercase">
+                            <tr>
+                                <th class="px-3 py-3">Job</th>
+                                <th class="px-3 py-3">Article</th>
+                                <th class="px-3 py-3">Print / Printer</th>
+                                <th class="px-3 py-3 text-center">Copies</th>
+                                <th class="px-3 py-3 text-center">Status</th>
+                                <th class="px-3 py-3 text-center">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="manager-print-queue-body" class="divide-y divide-slate-200">
+                            <tr><td colspan="6" class="py-6 text-center text-slate-400">Loading print queue...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -5566,6 +5630,9 @@ HTML_TEMPLATE = """
 
             if (mode === 'scanner') {
                 scannerView.classList.remove('hidden');
+                scannerView.classList.remove('view-enter');
+                void scannerView.offsetWidth;
+                scannerView.classList.add('view-enter');
                 managerView.classList.add('hidden');
                 employeeView.classList.add('hidden');
                 btnScanner.className = "px-3.5 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-700 shadow";
@@ -5576,6 +5643,9 @@ HTML_TEMPLATE = """
                 scannerView.classList.add('hidden');
                 managerView.classList.add('hidden');
                 employeeView.classList.remove('hidden');
+                employeeView.classList.remove('view-enter');
+                void employeeView.offsetWidth;
+                employeeView.classList.add('view-enter');
                 btnScanner.className = "hidden px-3.5 py-1.5 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-600";
                 btnManager.className = "hidden px-3.5 py-1.5 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-600";
                 btnEmployeeAdmin.className = "px-3.5 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-700 shadow";
@@ -5584,6 +5654,9 @@ HTML_TEMPLATE = """
                 scannerView.classList.add('hidden');
                 employeeView.classList.add('hidden');
                 managerView.classList.remove('hidden');
+                managerView.classList.remove('view-enter');
+                void managerView.offsetWidth;
+                managerView.classList.add('view-enter');
                 btnManager.className = "px-3.5 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-700 shadow";
                 btnScanner.className = "px-3.5 py-1.5 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-600";
                 btnEmployeeAdmin.className = currentRole === 'developer'
@@ -5591,6 +5664,7 @@ HTML_TEMPLATE = """
                     : "hidden px-3.5 py-1.5 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-600";
                 stopCamera();
                 loadManagerProductTable();
+                loadManagerPrintQueue();
             }
         }
 
@@ -5704,6 +5778,10 @@ HTML_TEMPLATE = """
                 title: 'Delete KVI data?',
                 description: 'This removes the KVI category from all articles. Prices and article details remain unchanged.'
             },
+            promotion: {
+                title: 'Delete Promotion data?',
+                description: 'This removes the Promotion category from all articles. Prices and article details remain unchanged.'
+            },
             stock: {
                 title: 'Delete all system stock data?',
                 description: 'This clears the uploaded stock quantities used by Physical stock only search.'
@@ -5806,7 +5884,7 @@ HTML_TEMPLATE = """
         document.getElementById('scan-input').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') {
                 playBeep();
-                searchArticle();
+                searchArticle(null, null, true);
             }
         });
 
@@ -5902,12 +5980,21 @@ HTML_TEMPLATE = """
             queuePricePrint(selectedPrintFormat);
         }
 
+        function closeArticleResultDialog() {
+            const dialog = document.getElementById('article-result-dialog');
+            if (dialog.open) dialog.close();
+        }
+
         function hidePrintedPriceDetails(status) {
             const details = document.getElementById(status.dataset.detailsId)
                 || (status.id === 'print-status' ? document.getElementById('price-result') : null);
             details?.classList.add('hidden');
             const action = document.getElementById(status.dataset.actionId);
             if (action) action.textContent = 'View prices & print';
+            const articleDialog = document.getElementById('article-result-dialog');
+            if (status.id === 'dialog-print-status' && articleDialog.open) {
+                articleDialog.close();
+            }
         }
 
         function createPrintRequestId() {
@@ -6028,7 +6115,7 @@ HTML_TEMPLATE = """
                                 <span class="max-w-full break-all rounded-lg bg-indigo-100 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-indigo-800">
                                     Article Code: ${escapeHtml(item.article_code || item.barcode)}
                                 </span>
-                                <span class="max-w-full break-words rounded-lg px-3 py-1 text-xs font-extrabold uppercase tracking-wider ${item.article_type === 'KVI' ? 'bg-rose-100 text-rose-800' : item.article_type === 'POWER_SKU' ? 'bg-violet-100 text-violet-800' : 'bg-slate-100 text-slate-700'}">
+                                <span class="max-w-full break-words rounded-lg px-3 py-1 text-xs font-extrabold uppercase tracking-wider ${item.article_type === 'KVI' ? 'bg-rose-100 text-rose-800' : item.article_type === 'POWER_SKU' ? 'bg-violet-100 text-violet-800' : item.article_type === 'PROMOTION' ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-700'}">
                                     ${item.article_type === 'POWER_SKU' ? 'POWER SKU' : item.article_type || 'NORMAL'}
                                 </span>
                                 <span class="max-w-full break-words rounded-md px-2.5 py-0.5 text-[11px] font-semibold ${sourceLabel.includes('Offline') ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
@@ -6050,13 +6137,17 @@ HTML_TEMPLATE = """
             `).join('');
         }
 
-        async function searchArticle(overrideQuery = null, resultTarget = null) {
+        async function searchArticle(overrideQuery = null, resultTarget = null, openInDialog = false) {
             const inputEl = document.getElementById('scan-input');
             const query = (overrideQuery !== null ? overrideQuery : inputEl.value).trim();
             if (!query) return;
 
             const physicalStockOnly = document.getElementById('physical-stock-only').checked;
-            const resultBox = resultTarget || document.getElementById('price-result');
+            const dialog = document.getElementById('article-result-dialog');
+            const resultBox = resultTarget || (openInDialog
+                ? document.getElementById('dialog-price-result')
+                : document.getElementById('price-result'));
+            if (openInDialog && !dialog.open) dialog.showModal();
             searchRequests.get(resultBox)?.abort();
             const controller = new AbortController();
             searchRequests.set(resultBox, controller);
@@ -6105,7 +6196,7 @@ HTML_TEMPLATE = """
 
             const title = document.createElement('h3');
             title.className = 'text-lg font-extrabold text-slate-800';
-            title.textContent = `${articleType === 'KVI' ? 'KVI' : 'Power SKU'} Articles (${items.length})`;
+            title.textContent = `${articleType === 'KVI' ? 'KVI' : articleType === 'PROMOTION' ? 'Promotion' : 'Power SKU'} Articles (${items.length})`;
             list.appendChild(title);
 
             if (items.length === 0) {
@@ -6446,7 +6537,7 @@ HTML_TEMPLATE = """
                         scanBox.blur();
                         scanBox.setAttribute('inputmode', 'none');
                         stopCamera();
-                        searchArticle(decodedText);
+                        searchArticle(decodedText, null, true);
                     },
                     () => {}
                 );
@@ -6507,7 +6598,7 @@ HTML_TEMPLATE = """
             const search = document.getElementById('manager-search-input').value.trim();
             if (!append) {
                 allManagerProducts = [];
-                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-slate-400">Loading products from database...</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-slate-400">Loading products from database...</td></tr>`;
             }
 
             try {
@@ -6525,10 +6616,65 @@ HTML_TEMPLATE = """
                     managerProductTotal = data.total;
                     renderManagerTable(allManagerProducts);
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-red-500">Failed to load products.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-red-500">Failed to load products.</td></tr>`;
                 }
             } catch (err) {
-                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-red-500">Network error loading products.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-red-500">Network error loading products.</td></tr>`;
+            }
+        }
+
+        async function loadManagerPrintQueue() {
+            const tbody = document.getElementById('manager-print-queue-body');
+            if (!tbody) return;
+            tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">Loading print queue...</td></tr>`;
+            try {
+                const response = await fetch('/api/print-jobs/manager', {cache: 'no-store'});
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'Unable to load print queue.');
+                if (!data.items.length) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">No print jobs found.</td></tr>`;
+                    return;
+                }
+                tbody.innerHTML = data.items.map(job => {
+                    const statusClass = {
+                        pending: 'bg-amber-100 text-amber-800',
+                        claimed: 'bg-blue-100 text-blue-800',
+                        paused: 'bg-violet-100 text-violet-800',
+                        printed: 'bg-emerald-100 text-emerald-800',
+                        cancelled: 'bg-slate-200 text-slate-700',
+                        failed: 'bg-red-100 text-red-800'
+                    }[job.status] || 'bg-slate-100 text-slate-700';
+                    const controllable = ['pending', 'paused', 'claimed'].includes(job.status);
+                    const pauseButton = job.status === 'paused'
+                        ? `<button onclick="controlManagerPrintJob(${job.id}, 'resume')" class="rounded-lg bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-700">Resume</button>`
+                        : `<button onclick="controlManagerPrintJob(${job.id}, 'pause')" class="rounded-lg bg-violet-600 px-2.5 py-1.5 font-bold text-white hover:bg-violet-700" ${controllable ? '' : 'disabled'}>Pause</button>`;
+                    const stopButton = `<button onclick="controlManagerPrintJob(${job.id}, 'stop')" class="rounded-lg bg-red-600 px-2.5 py-1.5 font-bold text-white hover:bg-red-700" ${controllable ? '' : 'disabled'}>Stop</button>`;
+                    return `
+                        <tr class="hover:bg-slate-50">
+                            <td class="px-3 py-3 font-bold text-slate-700">#${job.id}</td>
+                            <td class="px-3 py-3"><span class="block font-bold text-slate-900">${escapeHtml(job.article_code)}</span><span class="block max-w-xs truncate text-slate-500">${escapeHtml(job.item_name)}</span></td>
+                            <td class="px-3 py-3"><span class="block font-bold">${escapeHtml(job.print_format)}</span><span class="block text-slate-500">${job.printer_id === 'printer2' ? 'HP LaserJet' : 'EPSON'} · ${escapeHtml(job.price)} ${escapeHtml(job.unit)}</span></td>
+                            <td class="px-3 py-3 text-center font-bold">${job.copies}</td>
+                            <td class="px-3 py-3 text-center"><span class="rounded-full px-2.5 py-1 font-bold ${statusClass}">${escapeHtml(job.status)}</span></td>
+                            <td class="px-3 py-3"><div class="flex justify-center gap-2">${pauseButton}${stopButton}</div></td>
+                        </tr>`;
+                }).join('');
+            } catch (error) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-red-600">${escapeHtml(error.message || 'Unable to load print queue.')}</td></tr>`;
+            }
+        }
+
+        async function controlManagerPrintJob(jobId, action) {
+            try {
+                const response = await fetch(`/api/print-jobs/${jobId}/${action}`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'Queue action failed.');
+                await loadManagerPrintQueue();
+            } catch (error) {
+                alert('❌ ' + (error.message || 'Queue action failed.'));
             }
         }
 
@@ -6537,7 +6683,7 @@ HTML_TEMPLATE = """
         function renderManagerTable(items) {
             const tbody = document.getElementById('manager-table-body');
             if (items.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-slate-400">No products found in database.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-slate-400">No products found in database.</td></tr>`;
                 return;
             }
 
@@ -6549,6 +6695,7 @@ HTML_TEMPLATE = """
                     <td class="px-2 py-2 text-center"><input type="text" id="emb-${item.barcode}" value="${item.price_emb || ''}" class="w-20 p-1.5 text-center border border-slate-300 rounded-lg text-xs font-semibold focus:border-indigo-600 bg-slate-50"></td>
                     <td class="px-2 py-2 text-center"><input type="text" id="pc-${item.barcode}" value="${item.price_pc_kgm || ''}" class="w-20 p-1.5 text-center border border-slate-300 rounded-lg text-xs font-semibold focus:border-indigo-600 bg-slate-50"></td>
                     <td class="px-2 py-2 text-center"><input type="text" id="bag-${item.barcode}" value="${item.price_bag || ''}" class="w-20 p-1.5 text-center border border-slate-300 rounded-lg text-xs font-semibold focus:border-indigo-600 bg-slate-50"></td>
+                    <td class="px-2 py-2 text-center"><span class="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">${escapeHtml(item.article_type || 'NORMAL')}</span></td>
                     <td class="px-2 py-2 text-center">
                         <button onclick="saveInlineProduct('${item.barcode}')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow">
                             💾 Save
@@ -6559,7 +6706,7 @@ HTML_TEMPLATE = """
             if (items.length < managerProductTotal) {
                 const moreRow = document.createElement('tr');
                 const moreCell = document.createElement('td');
-                moreCell.colSpan = 7;
+                moreCell.colSpan = 8;
                 moreCell.className = 'py-3 text-center';
                 const moreButton = document.createElement('button');
                 moreButton.className = 'rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-200';
@@ -6656,7 +6803,8 @@ HTML_TEMPLATE = """
                 master: ['master-excel-file', 'master-upload-status'],
                 price: ['price-excel-file', 'price-upload-status'],
                 power_sku: ['power-sku-excel-file', 'power-sku-upload-status'],
-                kvi: ['kvi-excel-file', 'kvi-upload-status']
+                kvi: ['kvi-excel-file', 'kvi-upload-status'],
+                promotion: ['promotion-excel-file', 'promotion-upload-status']
             };
             const [fileInputId, statusId] = uploadControls[mode] || uploadControls.master;
             const fileInput = document.getElementById(fileInputId);
@@ -6738,8 +6886,10 @@ HTML_TEMPLATE = """
             const section = document.getElementById('mapping-section');
             const container = document.getElementById('tabs-container');
             const isMaster = mode === "master";
-            const isSpecialUpload = mode === "power_sku" || mode === "kvi";
+            const isSpecialUpload = mode === "power_sku" || mode === "kvi" || mode === "promotion";
             section.classList.remove('hidden');
+            const headerDialog = document.getElementById('header-match-dialog');
+            if (!headerDialog.open) headerDialog.showModal();
 
             container.innerHTML = tabs.map((tab) => {
                 const barcodeGuess = guessArticleCodeColumn(tab.columns);
@@ -6846,6 +6996,12 @@ HTML_TEMPLATE = """
             }).join('');
         }
 
+        function closeHeaderMatchDialog() {
+            const dialog = document.getElementById('header-match-dialog');
+            if (dialog.open) dialog.close();
+            document.getElementById('mapping-section').classList.add('hidden');
+        }
+
         async function confirmAndImport() {
             const cards = document.querySelectorAll('.tab-config-card');
             const mappings = [];
@@ -6892,13 +7048,15 @@ HTML_TEMPLATE = """
                 master: '⏳ Merging Master & EANs...',
                 price: '⏳ Updating Only Uploaded Prices...',
                 power_sku: '⏳ Replacing Power SKU list...',
-                kvi: '⏳ Replacing KVI list...'
+                kvi: '⏳ Replacing KVI list...',
+                promotion: '⏳ Replacing Promotion list...'
             };
             const importButtonLabels = {
                 master: '✅ Merge Master Data',
                 price: '✅ Update Daily Prices',
                 power_sku: '⚡ Import Power SKU',
-                kvi: '⭐ Import KVI'
+                kvi: '⭐ Import KVI',
+                promotion: '🏷️ Import Promotion'
             };
             btn.innerText = importLabels[currentUploadMode] || importLabels.master;
 
@@ -6912,7 +7070,9 @@ HTML_TEMPLATE = """
                         import_mode: currentUploadMode,
                         default_article_type: currentUploadMode === "power_sku"
                             ? "POWER_SKU"
-                            : currentUploadMode === "kvi" ? "KVI" : ""
+                            : currentUploadMode === "kvi"
+                                ? "KVI"
+                                : currentUploadMode === "promotion" ? "PROMOTION" : ""
                         ,
                         async_import: true
                     })
@@ -6958,8 +7118,8 @@ HTML_TEMPLATE = """
                 btn.innerText = importButtonLabels[currentUploadMode] || importButtonLabels.master;
 
                 if (data.success) {
-                    await syncDatabaseInBackground(false);
-                    loadManagerProductTable(); // Refresh table
+                    syncDatabaseInBackground(false);
+                    await loadManagerProductTable();
                     alert(
                         `✅ Merge & Offline Sync Complete!\n\n` +
                         `🆕 New Added: ${data.new_added}\n` +
@@ -6969,7 +7129,7 @@ HTML_TEMPLATE = """
                         `📦 Total in DB: ${data.total_products}`
                     );
                     document.getElementById('total-count-badge').innerText = `Total Articles in DB: ${data.total_products}`;
-                    document.getElementById('mapping-section').classList.add('hidden');
+                    closeHeaderMatchDialog();
                 } else {
                     alert("❌ Error: " + data.error);
                 }
@@ -7219,6 +7379,7 @@ def delete_data():
         "price": "All saved daily prices have been deleted.",
         "power_sku": "Power SKU category data has been deleted.",
         "kvi": "KVI category data has been deleted.",
+        "promotion": "Promotion category data has been deleted.",
         "stock": "All system stock data has been deleted.",
     }
     if scope not in messages:
@@ -7238,8 +7399,12 @@ def delete_data():
                     (datetime.now().strftime("%d-%b-%Y %H:%M"),),
                 )
                 bump_catalog_revision(conn)
-            elif scope in {"power_sku", "kvi"}:
-                article_type = "POWER_SKU" if scope == "power_sku" else "KVI"
+            elif scope in {"power_sku", "kvi", "promotion"}:
+                article_type = {
+                    "power_sku": "POWER_SKU",
+                    "kvi": "KVI",
+                    "promotion": "PROMOTION",
+                }[scope]
                 conn.execute(
                     "UPDATE products SET article_type='NORMAL' WHERE article_type=?",
                     (article_type,),
@@ -7590,7 +7755,7 @@ def api_search():
 @app.route("/api/articles")
 def api_articles():
     article_type = str(request.args.get("type", "")).strip().upper()
-    if article_type not in {"KVI", "POWER_SKU"}:
+    if article_type not in {"KVI", "POWER_SKU", "PROMOTION"}:
         return jsonify({"success": False, "error": "Unsupported article category"}), 400
     with connect_db() as conn:
         rows = conn.execute(
@@ -7627,6 +7792,7 @@ def api_manager_products():
         ).fetchone()["total"]
         rows = conn.execute(
             f"""SELECT barcode, name, price_cx, price_emb, price_pc_kgm, price_bag
+                , article_type
                 FROM products {where_clause}
                 ORDER BY name, barcode LIMIT ? OFFSET ?""",
             [*parameters, limit, offset],
@@ -7742,6 +7908,57 @@ def create_print_job():
             job_id = existing_job["id"]
         conn.commit()
     return jsonify({"success":True,"job_id":job_id,"copies":copies,"print_format":print_format,"printer_id":printer_id})
+
+@app.route("/api/print-jobs/manager")
+def list_manager_print_jobs():
+    with connect_db() as conn:
+        rows = conn.execute(
+            """SELECT id,article_code,item_name,price,unit,copies,print_format,
+                      printer_id,status,created_at,claimed_at,printed_at,error_message
+               FROM print_jobs
+               WHERE status IN ('pending','paused','claimed','printed','cancelled','failed')
+               ORDER BY
+                 CASE status
+                   WHEN 'pending' THEN 1
+                   WHEN 'claimed' THEN 2
+                   WHEN 'paused' THEN 3
+                   WHEN 'failed' THEN 4
+                   ELSE 5
+                 END,
+                 id DESC
+               LIMIT 300"""
+        ).fetchall()
+    return jsonify({"success": True, "items": [dict(row) for row in rows]})
+
+
+@app.route("/api/print-jobs/<int:job_id>/<action>", methods=["POST"])
+def control_manager_print_job(job_id, action):
+    action = action.lower()
+    if action not in {"pause", "resume", "stop"}:
+        return jsonify({"success": False, "error": "Unsupported queue action"}), 400
+    new_status = {"pause": "paused", "resume": "pending", "stop": "cancelled"}[action]
+    with connect_db() as conn:
+        if action == "pause":
+            result = conn.execute(
+                "UPDATE print_jobs SET status='paused' WHERE id=? AND status IN ('pending','claimed')",
+                (job_id,),
+            )
+        elif action == "resume":
+            result = conn.execute(
+                "UPDATE print_jobs SET status='pending' WHERE id=? AND status='paused'",
+                (job_id,),
+            )
+        else:
+            result = conn.execute(
+                "UPDATE print_jobs SET status='cancelled',error_message=NULL "
+                "WHERE id=? AND status IN ('pending','paused','claimed')",
+                (job_id,),
+            )
+        conn.commit()
+    if result.rowcount == 0:
+        return jsonify({"success": False, "error": "Print job is not in a controllable state"}), 409
+    return jsonify({"success": True, "job_id": job_id, "status": new_status})
+
 
 def _bridge_ok():
     key=os.environ.get("PRINT_BRIDGE_KEY","")
@@ -7972,7 +8189,7 @@ def execute_import_mapped(data):
     temp_filename = data.get("temp_filename")
     mappings = data.get("mappings", [])
     import_mode = data.get("import_mode", "master")
-    if import_mode not in ("master", "price", "power_sku", "kvi"):
+    if import_mode not in ("master", "price", "power_sku", "kvi", "promotion"):
         return jsonify({"success": False, "error": "Invalid import mode"}), 400
     if not temp_filename or not mappings:
         return jsonify({"success": False, "error": "Missing file or column mappings"}), 400
@@ -7981,8 +8198,12 @@ def execute_import_mapped(data):
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
     special_article_type = ""
-    if import_mode in ("power_sku", "kvi"):
-        expected_type = "POWER_SKU" if import_mode == "power_sku" else "KVI"
+    if import_mode in ("power_sku", "kvi", "promotion"):
+        expected_type = {
+            "power_sku": "POWER_SKU",
+            "kvi": "KVI",
+            "promotion": "PROMOTION",
+        }[import_mode]
         if default_article_type != expected_type:
             return jsonify({"success": False, "error": "Upload category does not match import mode"}), 400
         special_article_type = expected_type
@@ -8095,7 +8316,7 @@ def execute_import_mapped(data):
 
                 records = deduplicate_records(records)
 
-                if import_mode in ("power_sku", "kvi"):
+                if import_mode in ("power_sku", "kvi", "promotion"):
                     alias_rows = find_values(
                         "SELECT ean_code, article_code FROM ean_aliases WHERE ean_code IN",
                         [record["code"] for record in records],
@@ -8258,7 +8479,7 @@ def execute_import_mapped(data):
                 for batch in chunks(alias_rows):
                     conn.executemany(alias_sql, batch)
 
-            if import_mode in ("power_sku", "kvi") and not special_upload_replaced:
+            if import_mode in ("power_sku", "kvi", "promotion") and not special_upload_replaced:
                 raise ValueError(
                     f"No {special_article_type.replace('_', ' ')} articles matched the existing catalog; existing category list was not changed."
                 )
