@@ -8,6 +8,7 @@ import math
 import hashlib
 import secrets
 import threading
+from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 from flask import Flask, request, jsonify, render_template_string, Response
 import pandas as pd
@@ -4471,7 +4472,31 @@ def clean_barcode(val):
     s = str(val).strip()
     if s.endswith(".0"):
         s = s[:-2]
+    if re.fullmatch(r"[+-]?\d+", s):
+        s = s.lstrip("+")
+    # Pandas/Excel can convert a large numeric identifier to scientific notation.
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?[Ee][+-]?\d+", s):
+        try:
+            s = format(Decimal(s), "f").split(".")[0]
+        except Exception:
+            pass
     return s
+
+
+def barcode_lookup_variants(value):
+    """Return exact and common Excel-normalized variants for an identifier."""
+    cleaned = clean_barcode(value)
+    if not cleaned:
+        return []
+    variants = [cleaned]
+    lower = cleaned.casefold()
+    if lower not in [variant.casefold() for variant in variants]:
+        variants.append(lower)
+    if cleaned.isdigit():
+        stripped = cleaned.lstrip("0") or "0"
+        if stripped not in variants:
+            variants.append(stripped)
+    return list(dict.fromkeys(variants))
 
 
 def normalize_article_type(value):
@@ -6870,7 +6895,7 @@ HTML_TEMPLATE = """
                     const normalized = normalize(column);
                     const tokens = normalized.split(' ');
                     if (tokens.some(token => ['type', 'category', 'classification'].includes(token))) return null;
-                    const hasMasterCode = tokens.some(token => ['code', 'codigo', 'cod', 'sku'].includes(token));
+                    const hasMasterCode = tokens.some(token => ['code', 'codigo', 'cod', 'sku', 'material', 'productcode', 'artno', 'partno', 'itemno'].includes(token));
                     const hasBarcode = tokens.some(token => ['barcode', 'ean', 'gtin', 'upc'].includes(token));
                     if (!hasMasterCode && !hasBarcode) return null;
                     const score = (tokens.some(token => ['article', 'item', 'product', 'artigo'].includes(token)) ? 4 : 0)
@@ -8317,27 +8342,78 @@ def execute_import_mapped(data):
                 records = deduplicate_records(records)
 
                 if import_mode in ("power_sku", "kvi", "promotion"):
-                    alias_rows = find_values(
-                        "SELECT ean_code, article_code FROM ean_aliases WHERE ean_code IN",
-                        [record["code"] for record in records],
-                    )
-                    aliases_by_ean = {row["ean_code"]: row["article_code"] for row in alias_rows}
+                    lookup_values = []
                     for record in records:
-                        record["article_code"] = aliases_by_ean.get(record["code"], record["code"])
+                        for identifier in [record["code"], *record["eans"]]:
+                            lookup_values.extend(barcode_lookup_variants(identifier))
+                    lookup_values = list(dict.fromkeys(
+                        value for value in lookup_values if value
+                    ))
+                    lookup_keys_lower = [value.casefold() for value in lookup_values]
 
-                    existing_rows = find_values(
-                        "SELECT barcode FROM products WHERE barcode IN",
-                        [record["article_code"] for record in records],
-                    )
-                    existing_codes = {row["barcode"] for row in existing_rows}
-                    matched_records = [
-                        record for record in records
-                        if record["article_code"] in existing_codes
+                    alias_rows = find_values(
+                        "SELECT ean_code, article_code FROM ean_aliases WHERE LOWER(ean_code) IN",
+                        lookup_keys_lower,
+                    ) if lookup_keys_lower else []
+                    aliases_by_lookup = {}
+                    for row in alias_rows:
+                        aliases_by_lookup[row["ean_code"].casefold()] = row["article_code"]
+                        alias_variants = barcode_lookup_variants(row["ean_code"])
+                        for variant in alias_variants:
+                            aliases_by_lookup[variant.casefold()] = row["article_code"]
+
+                    master_lookup_values = list(dict.fromkeys(
+                        variant
+                        for row in alias_rows
+                        for variant in barcode_lookup_variants(row["article_code"])
+                    ))
+                    all_master_lookup_values = list(dict.fromkeys(
+                        lookup_values + master_lookup_values
+                    ))
+                    master_lookup_keys = [
+                        value.casefold() for value in all_master_lookup_values
                     ]
+                    existing_rows = find_values(
+                        "SELECT barcode FROM products WHERE LOWER(barcode) IN",
+                        master_lookup_keys,
+                    ) if master_lookup_keys else []
+                    existing_codes_by_lookup = {
+                        row["barcode"].casefold(): row["barcode"]
+                        for row in existing_rows
+                    }
+                    for row in existing_rows:
+                        for variant in barcode_lookup_variants(row["barcode"]):
+                            existing_codes_by_lookup[variant.casefold()] = row["barcode"]
+
+                    unmatched_examples = []
+                    def resolve_record_code(record):
+                        identifiers = [record["code"], *record["eans"]]
+                        for identifier in identifiers:
+                            for variant in barcode_lookup_variants(identifier):
+                                key = variant.casefold()
+                                article_code = aliases_by_lookup.get(key)
+                                if article_code:
+                                    canonical_code = existing_codes_by_lookup.get(article_code.casefold())
+                                    if canonical_code:
+                                        record["article_code"] = canonical_code
+                                        return True
+                                canonical_code = existing_codes_by_lookup.get(key)
+                                if canonical_code:
+                                    record["article_code"] = canonical_code
+                                    return True
+                        unmatched_examples.append(record["code"])
+                        return False
+
+                    matched_records = []
+                    for record in records:
+                        if resolve_record_code(record):
+                            matched_records.append(record)
                     skipped += len(records) - len(matched_records)
                     if len(matched_records) != len(records):
+                        examples = ", ".join(unmatched_examples[:10])
+                        example_text = f" Examples: {examples}" if examples else ""
                         raise ValueError(
-                            f"{len(records) - len(matched_records)} {special_article_type.replace('_', ' ')} article(s) were not found in the master catalog; the previous category list was not changed."
+                            f"{len(records) - len(matched_records)} {special_article_type.replace('_', ' ')} article(s) were not found in the master catalog; the previous category list was not changed.{example_text}"
                         )
                     if not matched_records:
                         continue
